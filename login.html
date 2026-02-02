@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Вход в CloudNotes</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background: #2c3e50; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
+        .auth-card { background: white; padding: 40px; border-radius: 12px; box-shadow: 0 10px 25px rgba(0,0,0,0.3); width: 350px; text-align: center; }
+        h2 { color: #2c3e50; margin-bottom: 25px; }
+        input { width: 100%; padding: 12px; margin-bottom: 15px; border: 1px solid #ddd; border-radius: 6px; box-sizing: border-box; font-size: 16px; }
+        .btn { width: 100%; padding: 12px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 16px; transition: 0.3s; }
+        .btn-login { background: #3498db; color: white; margin-bottom: 10px; }
+        .btn-register { background: #ecf0f1; color: #2c3e50; }
+        .btn:hover { opacity: 0.9; transform: translateY(-1px); }
+        #error-msg { color: #e74c3c; font-size: 14px; margin-top: 15px; min-height: 20px; font-weight: bold; }
+        .loader { display: none; margin: 10px auto; border: 3px solid #f3f3f3; border-top: 3px solid #3498db; border-radius: 50%; width: 20px; height: 20px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+    <div class="auth-card">
+        <h2>☁️ CloudNotes</h2>
+        <input type="text" id="username" placeholder="Логин">
+        <input type="password" id="password" placeholder="Пароль">
+        
+        <div id="loader" class="loader"></div>
+        
+        <button class="btn btn-login" onclick="handleAuth('login')">Войти</button>
+        <button class="btn btn-register" onclick="handleAuth('register')">Создать аккаунт</button>
+        
+        <div id="error-msg"></div>
+    </div>
+
+    <script>
+        async function handleAuth(type) {
+            const username = document.getElementById('username').value;
+            const password = document.getElementById('password').value;
+            const errorMsg = document.getElementById('error-msg');
+            const loader = document.getElementById('loader');
+
+            if (!username || !password) {
+                errorMsg.innerText = "Заполните все поля!";
+                return;
+            }
+
+            errorMsg.innerText = "";
+            loader.style.display = "block";
+
+            try {
+                const res = await fetch(type === 'login' ? '/api/login' : '/api/register', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({username, password})
+                });
+
+                const data = await res.json();
+
+                if (res.ok) {
+                    window.location.href = "/"; // Уходим на главную
+                } else {
+                    // Вот здесь мы выводим конкретную ошибку от сервера
+                    errorMsg.innerText = data.error === "Unauthorized" ? "Неверный логин или пароль!" : data.error;
+                }
+            } catch (e) {
+                errorMsg.innerText = "Ошибка сервера. Попробуйте позже.";
+            } finally {
+                loader.style.display = "none";
+            }
+        }
+    </script>
+</body>
+</html>

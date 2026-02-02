@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>CloudNotes | Workspace</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; margin: 0; display: flex; flex-direction: column; height: 100vh; background: #f4f7f6; }
+        header { background: #2c3e50; color: white; padding: 10px 25px; display: flex; justify-content: space-between; align-items: center; }
+        
+        .hidden { display: none !important; }
+        main { display: flex; flex: 1; overflow: hidden; }
+        
+        /* Боковая панель */
+        #sidebar { width: 280px; border-right: 1px solid #ddd; background: #fff; display: flex; flex-direction: column; }
+        .sidebar-controls { padding: 15px; display: flex; flex-direction: column; gap: 10px; border-bottom: 1px solid #eee; }
+        #notes-list { flex: 1; overflow-y: auto; }
+        
+        .note-item { padding: 15px; border-bottom: 1px solid #eee; cursor: pointer; transition: 0.2s; position: relative; }
+        .note-item:hover { background: #f0f4f8; }
+        .note-item.is-fav { border-left: 5px solid #f1c40f; background: #fffef0; }
+        .fav-star-icon { color: #f1c40f; float: right; }
+
+        /* Зона редактора */
+        #editor { flex: 1; padding: 20px; display: flex; justify-content: center; background: #fff; position: relative; }
+        .canvas { width: 100%; max-width: 800px; display: flex; flex-direction: column; gap: 15px; }
+        
+        .toolbar { display: flex; gap: 8px; padding: 10px; background: #f9f9f9; border-radius: 8px; border: 1px solid #ddd; flex-grow: 1; }
+        .btn-tool { padding: 5px 12px; cursor: pointer; background: white; border: 1px solid #ccc; border-radius: 4px; font-weight: bold; }
+        .btn-tool:hover { background: #e0e0e0; }
+
+        .rich-editor { flex: 1; min-height: 400px; padding: 15px; border: 1px solid #ddd; border-radius: 8px; outline: none; font-size: 18px; line-height: 1.6; overflow-y: auto; }
+        input#note-title { font-size: 28px; border: none; border-bottom: 2px solid #eee; outline: none; padding: 10px 0; width: 100%; }
+        
+        .btn { padding: 10px 15px; cursor: pointer; border-radius: 4px; border: none; font-weight: bold; }
+        .btn-primary { background: #3498db; color: white; }
+        .btn-danger { background: #e74c3c; color: white; }
+        
+        /* Модалки */
+        .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; justify-content: center; align-items: center; z-index: 1000; }
+        .modal-content { background: white; padding: 30px; border-radius: 8px; width: 450px; display: flex; flex-direction: column; gap: 15px; }
+        .no-selection-message { display: flex; justify-content: center; align-items: center; height: 100%; color: #bdc3c7; text-align: center; }
+    </style>
+</head>
+<body>
+
+    <div id="admin-modal" class="modal-overlay hidden" style="z-index: 3000;">
+        <div class="modal-content">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <h3>👥 Управление пользователями</h3>
+                <button onclick="closeAdminModal()" style="cursor:pointer; border:none; background:none; font-size:24px;">&times;</button>
+            </div>
+            <table style="width:100%; border-collapse: collapse;">
+                <thead>
+                    <tr style="border-bottom: 2px solid #eee; text-align: left;">
+                        <th style="padding:10px;">Логин</th>
+                        <th>Роль</th>
+                        <th>Действие</th>
+                    </tr>
+                </thead>
+                <tbody id="admin-users-table"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div id="confirm-modal" class="modal-overlay hidden" style="z-index: 2000;">
+        <div class="modal-content" style="text-align: center; width: 320px;">
+            <h3>⚠️ Удалить заметку?</h3>
+            <div style="display: flex; gap: 10px; justify-content: center;">
+                <button class="btn" style="background: #eee" onclick="closeConfirmModal()">Отмена</button>
+                <button class="btn btn-danger" onclick="confirmDeletion()">Да, удалить</button>
+            </div>
+        </div>
+    </div>
+
+    <header>
+        <strong>☁️ CloudNotes</strong>
+        <div>
+            <span id="display-username"></span>
+            <button id="admin-btn" class="btn hidden" style="background:#8e44ad; color:white; margin-left:10px;" onclick="openAdminModal()">👥 Админка</button>
+            <button class="btn" style="background:transparent; color:white; border:1px solid white; margin-left:10px;" onclick="logout()">Выйти</button>
+        </div>
+    </header>
+
+    <main id="main-content">
+        <div id="sidebar">
+            <div class="sidebar-controls">
+                <button class="btn btn-primary" onclick="createNewNote()">+ Новая заметка</button>
+                <input type="text" id="search-input" placeholder="Поиск..." oninput="filterNotes()" style="padding: 8px; border: 1px solid #ddd; border-radius: 4px;">
+            </div>
+            <div id="notes-list"></div>
+        </div>
+
+        <section id="editor">
+            <div id="no-note-selected" class="no-selection-message">
+                <div><div style="font-size: 50px;">📝</div><p>Выберите заметку для редактирования</p></div>
+            </div>
+
+            <div id="editor-canvas" class="canvas hidden">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap: 10px;">
+                    <div class="toolbar">
+                        <button class="btn-tool" onclick="document.execCommand('bold')">B</button>
+                        <button class="btn-tool" onclick="document.execCommand('italic')">I</button>
+                        <button class="btn-tool" onclick="document.execCommand('underline')">U</button>
+                        <button class="btn-tool" onclick="document.execCommand('insertUnorderedList')">• Список</button>
+                    </div>
+                    <button id="fav-btn" class="btn" onclick="toggleFavorite()">⭐</button>
+                    <button class="btn btn-danger" onclick="openDeleteModal()">🗑</button>
+                </div>
+                
+                <input type="text" id="note-title" placeholder="Заголовок..." oninput="autoSave()">
+                <div id="note-content" contenteditable="true" class="rich-editor" oninput="autoSave()"></div>
+                <div id="status-bar" style="font-size:12px; color:gray; height: 15px;"></div>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        let currentNoteId = null;
+        let saveTimeout = null;
+        let allNotes = [];
+        let isCurrentFav = false;
+
+        async function checkUser() {
+            const res = await fetch('/api/user/me');
+            if (res.ok) {
+                const user = await res.json();
+                document.getElementById('display-username').innerText = user.username;
+                if (user.role.trim() === 'admin') {
+                    document.getElementById('admin-btn').classList.remove('hidden');
+                }
+                loadNotes();
+            } else {
+                window.location.href = "/login";
+            }
+        }
+
+        async function loadNotes() {
+            const res = await fetch('/api/notes');
+            if (res.ok) {
+                allNotes = await res.json();
+                renderNotes(allNotes);
+            }
+        }
+
+        function renderNotes(notes) {
+            const sorted = [...notes].sort((a, b) => b.is_favorite - a.is_favorite);
+            document.getElementById('notes-list').innerHTML = sorted.map(n => `
+                <div class="note-item ${n.is_favorite ? 'is-fav' : ''}" onclick="openNote(${n.id})">
+                    ${n.is_favorite ? '<span class="fav-star-icon">★</span>' : ''}
+                    <strong>${n.title || 'Без названия'}</strong>
+                </div>
+            `).join('');
+        }
+
+        function filterNotes() {
+            const query = document.getElementById('search-input').value.toLowerCase();
+            const filtered = allNotes.filter(n => (n.title || '').toLowerCase().includes(query));
+            renderNotes(filtered);
+        }
+
+        async function openNote(id) {
+            const res = await fetch(`/api/notes/${id}`);
+            if (res.ok) {
+                const note = await res.json();
+                currentNoteId = id;
+                isCurrentFav = !!note.is_favorite;
+                document.getElementById('note-title').value = note.title || "";
+                document.getElementById('note-content').innerHTML = note.content || "";
+                updateFavButtonStyle();
+                document.getElementById('editor-canvas').classList.remove('hidden');
+                document.getElementById('no-note-selected').classList.add('hidden');
+            }
+        }
+
+        function updateFavButtonStyle() {
+            const btn = document.getElementById('fav-btn');
+            btn.style.background = isCurrentFav ? "#f1c40f" : "#eee";
+            btn.style.color = isCurrentFav ? "white" : "#333";
+            btn.innerText = isCurrentFav ? "★ В избранном" : "⭐ В избранное";
+        }
+
+        async function toggleFavorite() {
+            if (!currentNoteId) return;
+            const res = await fetch(`/api/notes/${currentNoteId}/favorite`, { method: 'PATCH' });
+            if (res.ok) {
+                isCurrentFav = !isCurrentFav;
+                updateFavButtonStyle();
+                loadNotes();
+            }
+        }
+
+        function autoSave() {
+            if (!currentNoteId) return;
+            clearTimeout(saveTimeout);
+            document.getElementById('status-bar').innerText = "Сохранение...";
+            saveTimeout = setTimeout(async () => {
+                const title = document.getElementById('note-title').value;
+                const content = document.getElementById('note-content').innerHTML;
+                await fetch(`/api/notes/${currentNoteId}`, {
+                    method: 'PUT',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({title, content})
+                });
+                document.getElementById('status-bar').innerText = "Сохранено";
+                // Обновляем заголовок в списке без перезагрузки
+                const note = allNotes.find(n => n.id === currentNoteId);
+                if (note) note.title = title;
+                renderNotes(allNotes);
+            }, 800);
+        }
+
+        async function createNewNote() {
+            const res = await fetch('/api/notes', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({title: 'Новая заметка', content: ''})
+            });
+            if (res.ok) {
+                const data = await res.json();
+                await loadNotes();
+                openNote(data.id);
+            }
+        }
+
+        // --- ФУНКЦИИ АДМИНА ---
+        async function openAdminModal() {
+    const res = await fetch('/api/admin/users');
+    if (res.ok) {
+        const users = await res.json();
+        const tableBody = document.getElementById('admin-users-table');
+        tableBody.innerHTML = users.map(u => `
+            <tr style="border-bottom: 1px solid #eee;">
+                <td style="padding:10px;">${u.username}</td>
+                <td><span style="font-size:12px; background:#eee; padding:2px 5px; border-radius:3px;">${u.role}</span></td>
+                <td>
+                    <button class="btn" style="padding:3px 7px; font-size:11px; margin-right:5px;" 
+                            onclick="changeRole(${u.id}, '${u.role.trim() === 'admin' ? 'user' : 'admin'}')">
+                        Сменить роль
+                    </button>
+                    <button class="btn btn-danger" style="padding:3px 7px; font-size:11px;" 
+                            onclick="deleteUser(${u.id})">
+                        🗑
+                    </button>
+                </td>
+            </tr>
+        `).join('');
+        document.getElementById('admin-modal').classList.remove('hidden');
+    }
+}
+
+// Функция для запроса на удаление
+async function deleteUser(uid) {
+    if (!confirm("ВНИМАНИЕ! Это удалит пользователя и ВСЕ его заметки навсегда. Продолжить?")) return;
+
+    const res = await fetch(`/api/admin/users/${uid}`, { method: 'DELETE' });
+    if (res.ok) {
+        openAdminModal(); // Обновляем список
+    } else {
+        const data = await res.json();
+        alert(data.error || "Ошибка при удалении");
+    }
+}
+
+        async function changeRole(uid, newRole) {
+            await fetch(`/api/admin/users/${uid}/role`, {
+                method: 'PATCH',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({role: newRole})
+            });
+            openAdminModal(); // обновить таблицу
+        }
+
+        function closeAdminModal() { document.getElementById('admin-modal').classList.add('hidden'); }
+        function openDeleteModal() { document.getElementById('confirm-modal').classList.remove('hidden'); }
+        function closeConfirmModal() { document.getElementById('confirm-modal').classList.add('hidden'); }
+        
+        async function confirmDeletion() {
+            await fetch(`/api/notes/${currentNoteId}`, { method: 'DELETE' });
+            window.location.reload();
+        }
+
+        async function logout() { 
+            await fetch('/api/logout', {method: 'POST'}); 
+            window.location.href = "/login"; 
+        }
+
+        window.onload = checkUser;
+    </script>
+</body>
+</html>
